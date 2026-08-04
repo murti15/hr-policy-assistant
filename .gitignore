@@ -1,0 +1,10 @@
+venv/
+__pycache__/
+*.pyc
+chroma_db/
+model/
+cdk/cdk.out/
+cdk/__pycache__/
+.env
+*.egg-info/
+.DS_Store
