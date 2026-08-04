@@ -7,14 +7,14 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-# ---- Demo config: free Groq LLM, no AWS card zaroori nahi ----
+# Demo config: free Groq LLM, no AWS account needed
 ENV LLM_PROVIDER=groq
 ENV USE_SAGEMAKER_ENDPOINT=false
 
-# Hugging Face Spaces port 7860 expect karta hai
-EXPOSE 7860
+# Render injects a PORT environment variable at runtime -- the app must
+# bind to it. Defaults to 8000 for local/other platforms.
+EXPOSE 8000
 
-# Container start hote hi: documents ingest karo, classifier train karo, phir app run karo
 CMD python scripts/ingest.py && \
     python scripts/train_classifier.py && \
-    uvicorn app.main:app --host 0.0.0.0 --port 7860
+    uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}
