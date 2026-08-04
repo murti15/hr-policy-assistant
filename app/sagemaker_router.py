@@ -1,13 +1,11 @@
 """
-SAGEMAKER QUERY ROUTER
-========================
-Ye module employee ke sawaal ko classify karta hai:
-    "normal"    -> RAG pipeline se answer do (Bedrock + Chroma)
-    "sensitive" -> Bot answer nahi dega, human HR ko escalate karo
+Query router that classifies an incoming HR question:
+    "normal"    -> send it to the RAG pipeline for an answer
+    "sensitive" -> skip the bot, escalate to a human HR rep
 
-Do modes support karta hai:
-    LOCAL_MODEL=true   -> locally trained joblib model use karo (testing)
-    LOCAL_MODEL=false  -> AWS SageMaker Endpoint call karo (production)
+Supports two modes:
+    USE_SAGEMAKER_ENDPOINT=false -> use a locally trained joblib model (testing)
+    USE_SAGEMAKER_ENDPOINT=true  -> call a deployed AWS SageMaker Endpoint (production)
 """
 
 import os
@@ -28,11 +26,11 @@ class QueryRouter:
                 region_name=os.environ.get("AWS_REGION", "us-east-1"),
             )
         else:
-            # Local testing ke liye -- scripts/train_classifier.py se train kiya hua model
+            # For local testing -- model trained by scripts/train_classifier.py
             self.local_model = joblib.load(LOCAL_MODEL_PATH)
 
     def classify(self, question: str) -> str:
-        """Return karta hai: 'normal' ya 'sensitive'"""
+        """Returns 'normal' or 'sensitive'."""
         if USE_SAGEMAKER_ENDPOINT:
             return self._classify_via_sagemaker(question)
         else:
@@ -40,8 +38,8 @@ class QueryRouter:
 
     def _classify_via_sagemaker(self, question: str) -> str:
         """
-        Production mein: deployed SageMaker Endpoint ko real-time call karta hai.
-        Endpoint scripts/train_classifier.py se train + deploy hota hai.
+        Production path: calls a live SageMaker Endpoint in real time.
+        The endpoint is trained and deployed via scripts/train_classifier.py.
         """
         response = self.runtime.invoke_endpoint(
             EndpointName=SAGEMAKER_ENDPOINT_NAME,
@@ -49,4 +47,4 @@ class QueryRouter:
             Body=json.dumps({"text": question}),
         )
         result = json.loads(response["Body"].read().decode())
-        return result["label"]  # "normal" ya "sensitive"
+        return result["label"]  # "normal" or "sensitive"

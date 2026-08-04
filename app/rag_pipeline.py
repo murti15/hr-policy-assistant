@@ -14,11 +14,8 @@ from langchain.prompts import PromptTemplate
 
 VECTOR_DB_DIR = os.path.join(os.path.dirname(__file__), "..", "chroma_db")
 
-# LLM_PROVIDER options: "bedrock" (production, requires AWS) | "groq" (free demo, no card)
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "groq")
 
-# Custom prompt so the model only answers from the provided context,
-# and says it doesn't know rather than making something up.
 PROMPT_TEMPLATE = """You are a helpful HR assistant. Answer the employee's
 question using only the HR policy context provided below.
 
@@ -34,11 +31,6 @@ Answer (clear and concise):"""
 
 
 def get_llm():
-    """
-    Returns the LLM based on LLM_PROVIDER:
-      - "bedrock" -> Claude via AWS Bedrock (production, requires an AWS account)
-      - "groq"    -> Llama via the free Groq API (demo/portfolio use, no card required)
-    """
     if LLM_PROVIDER == "bedrock":
         from langchain_aws import ChatBedrock
         return ChatBedrock(
@@ -72,15 +64,11 @@ def get_embeddings():
             region_name=os.environ.get("AWS_REGION", "us-east-1"),
         )
     else:
-        # Groq doesn't offer an embeddings API, so we use a free local
-        # HuggingFace model instead -- no API key required.
-        from langchain_community.embeddings import HuggingFaceEmbeddings
-        return HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
+        from langchain_community.embeddings.fastembed import FastEmbedEmbeddings
+        return FastEmbedEmbeddings(model_name="BAAI/bge-small-en-v1.5")
 
 
 class RAGPipeline:
-    """Initialized once at app startup and reused across requests."""
-
     def __init__(self):
         embeddings = get_embeddings()
         self.vectorstore = Chroma(
