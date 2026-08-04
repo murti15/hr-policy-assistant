@@ -1,12 +1,12 @@
 """
-FASTAPI BACKEND
-===============
-Chalane ka tarika (local):
+FastAPI backend for the HR Policy Assistant.
+
+Run locally:
     uvicorn app.main:app --reload
 
 Endpoints:
-    POST /ask   -> HR policy se related sawaal poocho
-    GET  /health -> health check
+    POST /ask     -> Ask a question about HR policy
+    GET  /health  -> Health check
 """
 
 from fastapi import FastAPI, HTTPException
@@ -16,11 +16,11 @@ from app.sagemaker_router import QueryRouter
 
 app = FastAPI(
     title="Smart HR Policy Assistant",
-    description="RAG-based chatbot jo company HR policies ka answer deta hai (Bedrock + LangChain + SageMaker)",
+    description="RAG-based chatbot that answers company HR policy questions (Bedrock + LangChain + SageMaker)",
     version="1.0.0",
 )
 
-# App startup pe RAG pipeline aur Query Router ek baar hi load hote hain (baar baar nahi)
+# Loaded once at startup and reused across requests
 rag_pipeline: RAGPipeline | None = None
 query_router: QueryRouter | None = None
 
@@ -31,18 +31,18 @@ def startup_event():
 
     try:
         rag_pipeline = RAGPipeline()
-        print("✅ RAG pipeline loaded successfully")
+        print("RAG pipeline loaded successfully")
     except Exception as e:
-        # Agar LLM_PROVIDER galat/missing configure hai,
-        # app phir bhi start hoga but /ask call fail hoga -- helpful error ke saath
-        print(f"⚠️  RAG pipeline load nahi ho paya: {e}")
+        # If the LLM provider isn't configured correctly, the app still
+        # starts but /ask will return a clear error instead of crashing.
+        print(f"Failed to load RAG pipeline: {e}")
         rag_pipeline = None
 
     try:
         query_router = QueryRouter()
-        print("✅ SageMaker query router loaded successfully")
+        print("Query router loaded successfully")
     except Exception as e:
-        print(f"⚠️  Query router load nahi ho paya: {e}")
+        print(f"Failed to load query router: {e}")
         query_router = None
 
 
@@ -53,7 +53,7 @@ class Query(BaseModel):
 class Answer(BaseModel):
     answer: str
     sources: list[str]
-    escalated: bool  # True agar query sensitive thi aur human HR ko route hui
+    escalated: bool  # True if the query was flagged sensitive and routed to a human
 
 
 @app.get("/health")
@@ -68,35 +68,35 @@ def health_check():
 @app.post("/ask", response_model=Answer)
 async def ask_question(query: Query):
     if not query.question.strip():
-        raise HTTPException(status_code=400, detail="Question khali nahi ho sakta")
+        raise HTTPException(status_code=400, detail="Question cannot be empty")
 
     if rag_pipeline is None:
         raise HTTPException(
             status_code=503,
-            detail="RAG pipeline ready nahi hai. AWS Bedrock credentials check karein "
-                   "(GROQ_API_KEY set hai ya nahi check karein).",
+            detail="RAG pipeline is not ready. Check that GROQ_API_KEY (or AWS Bedrock "
+                   "credentials) is configured correctly.",
         )
 
-    # ---- STEP 1: SageMaker se classify karo -- normal ya sensitive? ----
+    # Step 1: classify the query -- normal or sensitive?
     if query_router is not None:
         try:
             label = query_router.classify(query.question)
         except Exception as e:
-            print(f"⚠️  Router error, default 'normal' treat kar rahe hain: {e}")
+            print(f"Router error, defaulting to 'normal': {e}")
             label = "normal"
 
         if label == "sensitive":
             return Answer(
                 answer=(
-                    "Ye ek sensitive topic lagta hai. Bot is par direct answer nahi "
-                    "de sakta -- aapki query HR team ko forward kar di gayi hai, "
-                    "wo jaldi aapse contact karenge."
+                    "This looks like a sensitive topic. The bot can't answer this "
+                    "directly -- your query has been forwarded to the HR team, "
+                    "and they will get in touch with you shortly."
                 ),
                 sources=[],
                 escalated=True,
             )
 
-    # ---- STEP 2: Normal query -> RAG pipeline (Bedrock + Chroma) ----
+    # Step 2: normal query -> RAG pipeline (LLM + vector store)
     try:
         result = rag_pipeline.ask(query.question)
         return Answer(answer=result["answer"], sources=result["sources"], escalated=False)

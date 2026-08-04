@@ -1,12 +1,10 @@
 """
-RAG PIPELINE
-============
-Yahan LangChain se poora RAG (Retrieval-Augmented Generation) pipeline
-setup hota hai:
+RAG (Retrieval-Augmented Generation) pipeline built with LangChain.
 
-  User Question --> Vector Store se relevant chunks Retrieve
-                 --> Chunks + Question, Claude (Bedrock) ko bhejo
-                 --> Claude accurate answer generate karta hai
+Flow:
+  User question --> retrieve relevant chunks from the vector store
+                 --> pass chunks + question to the LLM
+                 --> LLM generates a grounded answer
 """
 
 import os
@@ -16,30 +14,30 @@ from langchain.prompts import PromptTemplate
 
 VECTOR_DB_DIR = os.path.join(os.path.dirname(__file__), "..", "chroma_db")
 
-# LLM_PROVIDER options: "bedrock" (production, AWS chahiye) | "groq" (free demo, no card)
+# LLM_PROVIDER options: "bedrock" (production, requires AWS) | "groq" (free demo, no card)
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "groq")
 
-# Custom prompt -- taaki Claude sirf company docs pe base ho kar jawab de,
-# aur agar answer na mile to seedha bol de bajaye galat jawab banane ke.
-PROMPT_TEMPLATE = """Tum ek helpful HR assistant ho. Neeche diye gaye HR
-policy context ke aadhar par employee ke sawaal ka jawab do.
+# Custom prompt so the model only answers from the provided context,
+# and says it doesn't know rather than making something up.
+PROMPT_TEMPLATE = """You are a helpful HR assistant. Answer the employee's
+question using only the HR policy context provided below.
 
-Agar context mein answer nahi mil raha, toh saaf bol do:
-"Ye information mere paas available nahi hai, HR team se contact karein."
+If the answer isn't in the context, say clearly:
+"I don't have that information available -- please contact the HR team."
 
 Context:
 {context}
 
 Question: {question}
 
-Answer (clear aur concise):"""
+Answer (clear and concise):"""
 
 
 def get_llm():
     """
-    LLM_PROVIDER ke hisaab se model return karta hai:
-      - "bedrock" -> AWS Bedrock ke through Claude (production, AWS account chahiye)
-      - "groq"    -> Groq free API se Llama model (demo/CV ke liye, no card chahiye)
+    Returns the LLM based on LLM_PROVIDER:
+      - "bedrock" -> Claude via AWS Bedrock (production, requires an AWS account)
+      - "groq"    -> Llama via the free Groq API (demo/portfolio use, no card required)
     """
     if LLM_PROVIDER == "bedrock":
         from langchain_aws import ChatBedrock
@@ -53,8 +51,8 @@ def get_llm():
         api_key = os.environ.get("GROQ_API_KEY")
         if not api_key:
             raise RuntimeError(
-                "GROQ_API_KEY environment variable set nahi hai. "
-                "https://console.groq.com se free API key lo (card nahi chahiye)."
+                "GROQ_API_KEY is not set. Get a free API key from "
+                "https://console.groq.com (no card required)."
             )
         return ChatGroq(
             model="llama-3.3-70b-versatile",
@@ -74,14 +72,14 @@ def get_embeddings():
             region_name=os.environ.get("AWS_REGION", "us-east-1"),
         )
     else:
-        # Groq embeddings provide nahi karta, isliye free local HuggingFace
-        # embeddings use karte hain (bilkul free, koi API key nahi chahiye)
+        # Groq doesn't offer an embeddings API, so we use a free local
+        # HuggingFace model instead -- no API key required.
         from langchain_community.embeddings import HuggingFaceEmbeddings
         return HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
 
 
 class RAGPipeline:
-    """RAG pipeline ko app startup pe ek baar initialize karo, phir reuse karo."""
+    """Initialized once at app startup and reused across requests."""
 
     def __init__(self):
         embeddings = get_embeddings()
